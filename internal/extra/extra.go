@@ -130,11 +130,18 @@ func subzyTakeover(ctx context.Context, rn *runner.Runner, st *store.Store, ev e
 	}
 	r := rn.Run(ctx, "subzy", "run", "--targets", tf, "--hide_fails", "--vuln")
 	for _, line := range r.Lines {
-		up := strings.ToUpper(line)
-		if !strings.Contains(up, "VULNERABLE") {
+		// Реальная находка subzy помечена статусом [ VULNERABLE ] (ЗАГЛАВНЫМИ) и
+		// содержит URL поддомена. Служебные строки баннера/опций тоже содержат слово
+		// "vulnerable" (строчными, напр. «Show only potentially vulnerable subdomains»)
+		// — их НЕ принимаем за находку, иначе получаем ложный High.
+		if !strings.Contains(line, "VULNERABLE") || !strings.Contains(line, "http") {
 			continue
 		}
-		st.Add(store.Finding{Target: extractHost(line), Type: store.TypeVuln, Severity: store.SevHigh,
+		host := extractHost(line)
+		if host == "" {
+			continue
+		}
+		st.Add(store.Finding{Target: host, Type: store.TypeVuln, Severity: store.SevHigh,
 			Title: "Возможный subdomain takeover (subzy)", Evidence: strings.TrimSpace(line),
 			Tool: "subzy", Tags: []string{"takeover", "requires-review"}})
 		ev.Logf("  subzy: %s\n", strings.TrimSpace(line))
