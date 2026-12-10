@@ -44,6 +44,8 @@ func main() {
 		cmdServe(os.Args[2:])
 	case "run":
 		cmdPipeline(os.Args[2:], engineOpts("run", false), true) // run: доустановка тулов по умолчанию
+	case "auto":
+		cmdPipeline(os.Args[2:], engineOpts("auto", false), true) // auto: умный план + доустановка тулов
 	case "recon":
 		cmdPipeline(os.Args[2:], engineOpts("recon", false), false)
 	case "scan":
@@ -69,6 +71,7 @@ func usage() {
   pentkit serve [-addr 127.0.0.1:8777]     Веб-интерфейс (всё в браузере)
   pentkit setup                            Доустановить недостающие тулы (apt/go/pipx/git)
   pentkit run    -c config.yaml [-v] [--no-verify]   Полный пайплайн (сам доустанавливает тулы)
+  pentkit auto   -c config.yaml            Умный режим: сам выбирает модули по тулам и находкам
   pentkit recon  -c config.yaml            Разведка + nmap (порты, версии ПО, CVE) + эксплойты
   pentkit scan   -c config.yaml            Уязвимости: nuclei + takeover + TLS + nikto
   pentkit web    -c config.yaml            Краулинг + веб-тесты + секреты (ffuf/ferox/dalfox/gf)
@@ -81,6 +84,7 @@ func usage() {
   --no-verify  не перепроверять срабатывания nuclei (быстрее, больше ложных)
   --install    доустановить недостающие тулы перед запуском (для run включено по умолчанию)
   --no-install для run: НЕ доустанавливать тулы
+  --auto       умный режим: сам подбирает модули по установленным тулам и находкам recon
   --sqli       активные SQL-инъекции (sqlmap + nuclei -dast) — агрессивно, по согласованию
   --hydra      онлайн-брут логинов ssh/ftp/telnet (hydra) — активно, по согласованию
   --crack      офлайн-крекинг найденных хэшей по словарю (john) — локально, безопасно
@@ -103,6 +107,10 @@ func engineOpts(stage string, noVerify bool) engine.Options {
 		o := engine.AllOn()
 		o.Verify = !noVerify
 		return o
+	case "auto":
+		// Умный режим: конкретный набор модулей движок подберёт сам после разведки —
+		// по установленным тулам и находкам. Здесь только включаем флаг.
+		return engine.Options{Auto: true}
 	case "recon":
 		// Разведка + сразу карта сервисов: nmap -sV (порты, продукт+версия),
 		// NSE vuln (CVE) и searchsploit (публичные эксплойты по продуктам/CVE).
@@ -137,6 +145,7 @@ func cmdPipeline(args []string, baseStage engine.Options, defaultInstall bool) {
 	hydra := fs.Bool("hydra", false, "онлайн-брут логинов ssh/ftp/telnet (hydra) — активно, по согласованию")
 	crack := fs.Bool("crack", false, "офлайн-крекинг найденных хэшей (john) — локально")
 	burpFlag := fs.Bool("burp", false, "зеркалировать трафик в Burp Suite (+ REST-скан, если задан burp.api_url)")
+	autoFlag := fs.Bool("auto", false, "умный режим: сам подбирает модули по установленным тулам и находкам recon")
 	passive := fs.Bool("passive", false, "пассивный режим: без шумных активных проверок (для WAF/Firewall)")
 	install := fs.Bool("install", defaultInstall, "перед запуском доустановить недостающие тулы (apt/go/pipx; apt требует root/sudo)")
 	noInstall := fs.Bool("no-install", false, "не доустанавливать тулы (отменяет -install, в т.ч. дефолт для run)")
@@ -163,6 +172,9 @@ func cmdPipeline(args []string, baseStage engine.Options, defaultInstall bool) {
 	}
 	if *burpFlag {
 		opts.Burp = true
+	}
+	if *autoFlag {
+		opts.Auto = true
 	}
 	if *passive {
 		// Пассив важнее любого агрессивного флага: оставляем только тихие модули.

@@ -66,6 +66,7 @@ type Options struct {
 	Hydra       bool // онлайн-брут логинов ssh/ftp/telnet (hydra) — активно, по согласию
 	Crack       bool // офлайн-крекинг найденных хэшей (john) — локально, безопасно
 	Verify      bool // перепроверка срабатываний nuclei
+	Auto        bool // умный режим: сам включает модули по установленным тулам и находкам recon
 }
 
 // AllOn возвращает профиль «всё включено» (кроме агрессивных SQL-инъекций —
@@ -95,6 +96,21 @@ func Run(ctx context.Context, cfg *config.Config, sc *scope.Scope, rn *runner.Ru
 
 	urls := rec.URLs()
 	hosts := hostnames(rec)
+
+	// Авто-режим: после разведки сами решаем, какие модули включить — по тому, какие
+	// тулы установлены и что нашёл recon (технологии, WAF, открытые 401/403, CMS…).
+	// Явно заданный агрессив (SQLi/brute/smuggling) и Burp переносим в план.
+	if opts.Auto {
+		aggressive := opts.SQLi || opts.Smuggle || opts.AuthTest || opts.Hydra
+		keepBurp := opts.Burp
+		opts = autoPlan(cfg, rn, rec, aggressive)
+		opts.Burp = opts.Burp || keepBurp
+		if sum := autoSummary(opts); sum != "" {
+			ev.Logf("🤖 авто-план (по тулам и находкам): %s\n", sum)
+		} else {
+			ev.Logln("🤖 авто-план: подходящих установленных тулов не найдено — только базовая разведка")
+		}
+	}
 
 	if opts.BruteDNS {
 		ev.Stage("Брут поддоменов (puredns)")
@@ -281,6 +297,109 @@ func Run(ctx context.Context, cfg *config.Config, sc *scope.Scope, rn *runner.Ru
 		notify.Run(ctx, cfg, st, ev)
 	}
 	return reportPath, err
+}
+
+// autoPlan строит адаптивный набор модулей для режима «Авто»: модуль включается,
+// только если (а) для него есть установленный тул и (б) есть релевантные цели или
+// признаки в результатах recon. Агрессивные проверки (SQLi, brute, smuggling,
+// rate-limit) остаются выключенными, пока их явно не разрешит aggressive.
+func autoPlan(cfg *config.Config, rn *runner.Runner, rec *recon.Result, aggressive bool) Options {
+	has := rn.Has
+	o := Options{Auto: true}
+
+	// Разведка/анализ — по наличию тулов (встроенные модули идут всегда).
+	o.Fingerprint = has("whatweb") || has("wafw00f")
+	o.OSINT = has("theHarvester")
+	o.Crawl = has("katana") || has("gau") || has("waybackurls")
+	o.Secrets = o.Crawl // секреты ищем в JS, собранном краулингом
+	o.Exposure = true   // встроенно, без внешних тулов
+	o.JWT = true        // встроенно (+ jwt_tool, если есть)
+	o.APIDisco = has("kr")
+	o.Vuln = has("nuclei")
+	o.Verify = o.Vuln
+	o.Web = has("ffuf") || has("feroxbuster") || has("dalfox")
+	o.TLS = has("testssl")
+	o.Nikto = has("nikto")
+	o.Screenshots = has("gowitness")
+	o.Nmap = has("nmap")
+	o.Exploit = has("searchsploit")
+	o.MsfCheck = has("msfconsole")
+	o.Crack = has("john") // офлайн-крекинг — локально, безопасно
+	o.Notify = true       // notify.Run сам промолчит, если каналы не заданы
+
+	// Ситуативные — только когда recon/конфиг дают повод.
+	if len(forbiddenURLs(rec)) > 0 {
+		o.Bypass = true // есть 401/403 — есть что обходить
+	}
+	if len(rec.Subdomains) > 0 {
+		o.Takeover = has("nuclei") || has("subzy")
+	}
+	if hasTech(rec, "wordpress") {
+		o.WordPress = has("wpscan")
+	}
+	if hasTech(rec, "cloudflare") {
+		o.Cloudflare = true // за Cloudflare — ищем origin
+	}
+	if has("puredns") && has("massdns") && len(rec.Subdomains) > 0 {
+		o.BruteDNS = true // активный перебор поддоменов — возвращает только живые
+	}
+	if cfg.Keys.LeakIX != "" || cfg.Keys.IntelX != "" {
+		o.Leaks = true // есть ключи баз утечек
+	}
+	if cfg.AD.Domain != "" && (has("nxc") || has("kerbrute")) {
+		o.AD = true // настроена внутренняя цель Active Directory
+	}
+
+	// Агрессивные проверки — только если пользователь явно разрешил.
+	if aggressive {
+		if has("sqlmap") {
+			o.SQLi = true
+			o.Web = true
+		}
+		o.Hydra = has("hydra")
+		o.Smuggle = true
+		o.AuthTest = true
+	}
+	return o
+}
+
+// hasTech сообщает, встречается ли substr в технологиях/сервере живых HTTP-сервисов.
+func hasTech(rec *recon.Result, substr string) bool {
+	substr = strings.ToLower(substr)
+	for _, s := range rec.HTTP {
+		for _, t := range s.Tech {
+			if strings.Contains(strings.ToLower(t), substr) {
+				return true
+			}
+		}
+		if strings.Contains(strings.ToLower(s.Server), substr) {
+			return true
+		}
+	}
+	return false
+}
+
+// autoSummary — список включённых авто-планом модулей (для журнала).
+func autoSummary(o Options) string {
+	mods := []struct {
+		on bool
+		n  string
+	}{
+		{o.Cloudflare, "cloudflare"}, {o.Fingerprint, "fingerprint"}, {o.OSINT, "osint"},
+		{o.Crawl, "crawl"}, {o.Secrets, "secrets"}, {o.Exposure, "exposure"}, {o.JWT, "jwt"},
+		{o.APIDisco, "api"}, {o.Bypass, "bypass"}, {o.Leaks, "leaks"}, {o.BruteDNS, "brutedns"},
+		{o.Vuln, "vuln"}, {o.Nmap, "nmap"}, {o.Exploit, "exploit"}, {o.MsfCheck, "msf-check"},
+		{o.Web, "web"}, {o.SQLi, "sqli"}, {o.WordPress, "wordpress"}, {o.TLS, "tls"},
+		{o.Nikto, "nikto"}, {o.Takeover, "takeover"}, {o.Screenshots, "screenshots"},
+		{o.Hydra, "hydra"}, {o.Crack, "crack"}, {o.AD, "ad"}, {o.Burp, "burp"},
+	}
+	var on []string
+	for _, m := range mods {
+		if m.on {
+			on = append(on, m.n)
+		}
+	}
+	return strings.Join(on, ", ")
 }
 
 // contains сообщает, есть ли s в списке.

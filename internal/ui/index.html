@@ -409,6 +409,7 @@ const SEVRU={critical:"Крит",high:"Высок",medium:"Средн",low:"Ни
 const TYPERU={subdomain:"Поддомен",dns:"DNS",port:"Порт/сервис",http:"HTTP",tech:"Технология",cloudflare:"Cloudflare",origin:"Origin",vuln:"Уязвимость",dir:"Директория",param:"Параметр",injection:"Инъекция",waf:"WAF",osint:"OSINT",header:"Заголовок",secret:"Секрет",cors:"CORS",exposure:"Открытый файл",jwt:"JWT",api:"API",auth:"Аутентификация",bypass:"Обход доступа",leak:"Утечки (OSINT)",smuggle:"Request smuggling",ad:"Active Directory"};
 // [key, короткое имя, описание «что делает»]
 const MODULES=[
+  ["auto","🤖 Авто (умный выбор)","Сам смотрит, какие тулы установлены и что нашла разведка (технологии, WAF, CMS, 401/403), и включает только нужные модули. Агрессивные (SQLi/brute/smuggling) не трогает."],
   ["cloudflare","Cloudflare / origin","Определяет Cloudflare и ищет реальный IP сервера (origin) за ним."],
   ["fingerprint","Отпечаток + WAF","Технологии, CMS и наличие WAF/фаервола (whatweb/wafw00f)."],
   ["osint","OSINT: почты/хосты","Собирает e-mail и хосты из открытых источников (theHarvester)."],
@@ -440,11 +441,14 @@ const MODULES=[
   ["crack","john: крекинг хэшей","Офлайн-подбор найденных хэшей (AS-REP/Kerberoast/unix) по словарю rockyou. Локально, безопасно для цели."],
   ["verify","Перепроверка","Перепроверяет срабатывания nuclei — меньше ложных в отчёте."]
 ];
-const TOOLMAP={cloudflare:null,fingerprint:"whatweb",osint:"theHarvester",crawl:"katana",vuln:"nuclei",secrets:null,exposure:null,jwt:null,apidisco:"kr",bypass:null,authtest:null,leaks:null,brutedns:"puredns",ad:"nxc",smuggle:null,notify:null,web:"ffuf",sqli:"sqlmap",wordpress:"wpscan",tls:"testssl",nikto:"nikto",takeover:"nuclei",screenshots:"gowitness",nmap:"nmap",burp:"burpsuite",exploit:"searchsploit",msfcheck:"msfconsole",hydra:"hydra",crack:"john",verify:"nuclei"};
+const TOOLMAP={auto:null,cloudflare:null,fingerprint:"whatweb",osint:"theHarvester",crawl:"katana",vuln:"nuclei",secrets:null,exposure:null,jwt:null,apidisco:"kr",bypass:null,authtest:null,leaks:null,brutedns:"puredns",ad:"nxc",smuggle:null,notify:null,web:"ffuf",sqli:"sqlmap",wordpress:"wpscan",tls:"testssl",nikto:"nikto",takeover:"nuclei",screenshots:"gowitness",nmap:"nmap",burp:"burpsuite",exploit:"searchsploit",msfcheck:"msfconsole",hydra:"hydra",crack:"john",verify:"nuclei"};
 const ALLKEYS=MODULES.map(m=>m[0]);
 function setOf(keys){const o={};keys.forEach(k=>o[k]=1);return o}
 // Готовые режимы в один клик.
 const PROFILES=[
+  {id:"auto",icon:"🤖",name:"Авто (умный)",tag:"safe",tagt:"адаптивно",
+   desc:"Сам выбирает модули: что установлено из тулов и что нашла разведка — то и запускает (nmap, nuclei, веб-тесты, CMS, TLS, эксплойты…). Агрессивные проверки не включает.",
+   mods:setOf(["auto"])},
   {id:"defend",icon:"🛡️",name:"Защита моего сайта",tag:"safe",tagt:"безопасно",
    desc:"Полная проверка своего сайта без разрушительных действий: открытые файлы, утечки, JWT, обход доступа, OSINT-утечки, уязвимости, TLS, заголовки.",
    mods:setOf(["cloudflare","fingerprint","crawl","vuln","secrets","exposure","jwt","bypass","leaks","notify","web","tls","nikto","takeover","screenshots","verify"])},
@@ -453,10 +457,10 @@ const PROFILES=[
    mods:setOf(["cloudflare","fingerprint","osint","crawl","exposure"])},
   {id:"full",icon:"🔍",name:"Полный аудит",tag:"safe",tagt:"без SQLi",
    desc:"Все модули, кроме рискованных активных (SQL-инъекции, rate-limit, request smuggling): портскан, API-дискавери, эксплойты (без автозапуска), msf check.",
-   mods:setOf(ALLKEYS.filter(k=>k!=="sqli"&&k!=="authtest"&&k!=="smuggle"&&k!=="hydra"&&k!=="burp"))},
+   mods:setOf(ALLKEYS.filter(k=>k!=="sqli"&&k!=="authtest"&&k!=="smuggle"&&k!=="hydra"&&k!=="burp"&&k!=="auto"))},
   {id:"aggressive",icon:"⚔️",name:"Агрессивный",tag:"hot",tagt:"по согласию",
    desc:"Всё включено + активные SQL-инъекции, DAST-фаззинг, тест rate-limit и request smuggling. Может нарушить работу сервиса — только с письменным согласием клиента!",
-   mods:setOf(ALLKEYS.filter(k=>k!=="burp"))},
+   mods:setOf(ALLKEYS.filter(k=>k!=="burp"&&k!=="auto"))},
   {id:"custom",icon:"⚙️",name:"Свои модули",tag:"",tagt:"",
    desc:"Выбрать модули вручную в «Тонкой настройке».",mods:null}
 ];

@@ -115,6 +115,7 @@ type scanRequest struct {
 		Hydra       bool `json:"hydra"`
 		Crack       bool `json:"crack"`
 		Verify      bool `json:"verify"`
+		Auto        bool `json:"auto"`
 	} `json:"options"`
 }
 
@@ -263,7 +264,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		Burp:    req.Options.Burp,
 		Exploit: req.Options.Exploit, MsfCheck: req.Options.MsfCheck,
 		Hydra: req.Options.Hydra, Crack: req.Options.Crack,
-		Verify: req.Options.Verify,
+		Verify: req.Options.Verify, Auto: req.Options.Auto,
 	}
 	if req.Passive {
 		// Пассив важнее галочек: оставляем только тихие модули.
