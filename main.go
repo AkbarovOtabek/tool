@@ -136,6 +136,7 @@ func cmdPipeline(args []string, baseStage engine.Options, defaultInstall bool) {
 	sqli := fs.Bool("sqli", false, "включить активные SQL-инъекции (sqlmap + nuclei -dast)")
 	hydra := fs.Bool("hydra", false, "онлайн-брут логинов ssh/ftp/telnet (hydra) — активно, по согласованию")
 	crack := fs.Bool("crack", false, "офлайн-крекинг найденных хэшей (john) — локально")
+	burpFlag := fs.Bool("burp", false, "зеркалировать трафик в Burp Suite (+ REST-скан, если задан burp.api_url)")
 	passive := fs.Bool("passive", false, "пассивный режим: без шумных активных проверок (для WAF/Firewall)")
 	install := fs.Bool("install", defaultInstall, "перед запуском доустановить недостающие тулы (apt/go/pipx; apt требует root/sudo)")
 	noInstall := fs.Bool("no-install", false, "не доустанавливать тулы (отменяет -install, в т.ч. дефолт для run)")
@@ -160,6 +161,9 @@ func cmdPipeline(args []string, baseStage engine.Options, defaultInstall bool) {
 	if *crack {
 		opts.Crack = true
 	}
+	if *burpFlag {
+		opts.Burp = true
+	}
 	if *passive {
 		// Пассив важнее любого агрессивного флага: оставляем только тихие модули.
 		opts = engine.Options{Cloudflare: true, Fingerprint: true, OSINT: true}
@@ -176,6 +180,7 @@ func cmdPipeline(args []string, baseStage engine.Options, defaultInstall bool) {
 	}
 	engDir := filepath.Join(cfg.OutputDir, cfg.Engagement.Name)
 	setupOpsec(cfg, rn, engDir)
+	setupBurp(cfg, rn, opts.Burp)
 	start := time.Now()
 	path, err := engine.Run(ctx, cfg, sc, rn, st, event.Console{}, opts)
 	if err != nil {
@@ -237,6 +242,26 @@ func load(cfgPath string) (*config.Config, *scope.Scope, *store.Store) {
 	fmt.Printf("    авторизация: %s\n", cfg.Engagement.Authorization)
 	fmt.Printf("    результаты: %s\n", engDir)
 	return cfg, sc, st
+}
+
+// setupBurp направляет HTTP-трафик тулов через Proxy-листенер Burp, чтобы всё
+// зеркалировалось в Burp (Site map / HTTP history). Несовместимо с SOCKS/Tor
+// (там уже свой маршрут) — в этом случае зеркалирование пропускается, а REST-скан
+// Burp Pro всё равно отработает отдельной стадией.
+func setupBurp(cfg *config.Config, rn *runner.Runner, on bool) {
+	if !on {
+		return
+	}
+	if rn.Proxied() {
+		fmt.Println("    🧪 Burp: зеркалирование пропущено (активен SOCKS/Tor); REST-скан, если задан, отработает")
+		return
+	}
+	proxy := cfg.Burp.Proxy
+	if proxy == "" {
+		proxy = "127.0.0.1:8080"
+	}
+	rn.UseHTTPProxy(proxy)
+	fmt.Printf("    🧪 Burp: трафик тулов зеркалируется в Burp Proxy %s\n", proxy)
 }
 
 // setupOpsec применяет к runner режим скрытности из конфига: SOCKS5/Tor (через

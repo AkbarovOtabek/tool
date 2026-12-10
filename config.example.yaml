@@ -45,3 +45,8 @@ ad:                         # Active Directory — только для внут�
   username: ""              # логин для аутентифицированных проверок (опц.)
   password: ""              # пароль (опц.)
   userlist: ""              # путь к списку юзеров (kerbrute / AS-REP roasting)
+
+burp:                       # интеграция с Burp Suite (модуль «burp» / флаг -burp)
+  proxy: "127.0.0.1:8080"   # Proxy-листенер Burp (Community/Pro): трафик тулов зеркалируется сюда
+  api_url: ""               # REST API — ТОЛЬКО Burp Professional (напр. http://127.0.0.1:1337); пусто = без активного скана
+  api_key: ""               # ключ REST API (Settings → Suite → REST API)

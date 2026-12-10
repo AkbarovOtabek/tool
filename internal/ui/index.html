@@ -433,13 +433,14 @@ const MODULES=[
   ["takeover","Subdomain takeover","Проверяет перехват заброшенных поддоменов (nuclei/subzy)."],
   ["screenshots","Скриншоты","Делает скриншоты живых сайтов для отчёта (gowitness)."],
   ["nmap","nmap: версии + NSE","Версии сервисов и NSE-скрипты уязвимостей по CVE."],
+  ["burp","Burp Suite","Зеркалирует in-scope URL в Burp (Site map/History) и гонит трафик тулов через Burp Proxy. С Burp Pro (REST API) — активный скан и импорт issues. Запусти Burp и Proxy-листенер 127.0.0.1:8080."],
   ["exploit","Эксплойты","Публичные эксплойты Exploit-DB + msf .rc (без автозапуска)."],
   ["msfcheck","Metasploit check","Неинтрузивно подтверждает уязвимость, без эксплуатации."],
   ["hydra","⚠ hydra: брут логинов","Онлайн-подбор паролей ssh/ftp/telnet по словарю (логины + топ-1000). Активно и шумно — только по согласованию."],
   ["crack","john: крекинг хэшей","Офлайн-подбор найденных хэшей (AS-REP/Kerberoast/unix) по словарю rockyou. Локально, безопасно для цели."],
   ["verify","Перепроверка","Перепроверяет срабатывания nuclei — меньше ложных в отчёте."]
 ];
-const TOOLMAP={cloudflare:null,fingerprint:"whatweb",osint:"theHarvester",crawl:"katana",vuln:"nuclei",secrets:null,exposure:null,jwt:null,apidisco:"kr",bypass:null,authtest:null,leaks:null,brutedns:"puredns",ad:"nxc",smuggle:null,notify:null,web:"ffuf",sqli:"sqlmap",wordpress:"wpscan",tls:"testssl",nikto:"nikto",takeover:"nuclei",screenshots:"gowitness",nmap:"nmap",exploit:"searchsploit",msfcheck:"msfconsole",hydra:"hydra",crack:"john",verify:"nuclei"};
+const TOOLMAP={cloudflare:null,fingerprint:"whatweb",osint:"theHarvester",crawl:"katana",vuln:"nuclei",secrets:null,exposure:null,jwt:null,apidisco:"kr",bypass:null,authtest:null,leaks:null,brutedns:"puredns",ad:"nxc",smuggle:null,notify:null,web:"ffuf",sqli:"sqlmap",wordpress:"wpscan",tls:"testssl",nikto:"nikto",takeover:"nuclei",screenshots:"gowitness",nmap:"nmap",burp:"burpsuite",exploit:"searchsploit",msfcheck:"msfconsole",hydra:"hydra",crack:"john",verify:"nuclei"};
 const ALLKEYS=MODULES.map(m=>m[0]);
 function setOf(keys){const o={};keys.forEach(k=>o[k]=1);return o}
 // Готовые режимы в один клик.
@@ -452,10 +453,10 @@ const PROFILES=[
    mods:setOf(["cloudflare","fingerprint","osint","crawl","exposure"])},
   {id:"full",icon:"🔍",name:"Полный аудит",tag:"safe",tagt:"без SQLi",
    desc:"Все модули, кроме рискованных активных (SQL-инъекции, rate-limit, request smuggling): портскан, API-дискавери, эксплойты (без автозапуска), msf check.",
-   mods:setOf(ALLKEYS.filter(k=>k!=="sqli"&&k!=="authtest"&&k!=="smuggle"&&k!=="hydra"))},
+   mods:setOf(ALLKEYS.filter(k=>k!=="sqli"&&k!=="authtest"&&k!=="smuggle"&&k!=="hydra"&&k!=="burp"))},
   {id:"aggressive",icon:"⚔️",name:"Агрессивный",tag:"hot",tagt:"по согласию",
    desc:"Всё включено + активные SQL-инъекции, DAST-фаззинг, тест rate-limit и request smuggling. Может нарушить работу сервиса — только с письменным согласием клиента!",
-   mods:setOf(ALLKEYS)},
+   mods:setOf(ALLKEYS.filter(k=>k!=="burp"))},
   {id:"custom",icon:"⚙️",name:"Свои модули",tag:"",tagt:"",
    desc:"Выбрать модули вручную в «Тонкой настройке».",mods:null}
 ];

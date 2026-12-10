@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -25,6 +26,11 @@ type Runner struct {
 	Passive bool
 	// proxyConf — путь к proxychains.conf; если задан, внешние тулы идут через proxychains4.
 	proxyConf string
+	// httpProxy — HTTP(S)-прокси (host:port), напр. Proxy-листенер Burp. Выставляется
+	// детям через HTTP_PROXY/HTTPS_PROXY: большинство веб-тулов (httpx, nuclei, katana,
+	// ffuf, …) уважают эти переменные и зеркалят трафик в Burp. raw-тулы (nmap/naabu)
+	// их игнорируют — им HTTP-прокси ни к чему.
+	httpProxy string
 	logMu     sync.Mutex
 	// present кэширует наличие тулов, чтобы не дёргать LookPath постоянно.
 	present sync.Map
@@ -40,16 +46,33 @@ func (r *Runner) UseProxychains(confPath, socksAddr string) {
 // Proxied сообщает, активен ли режим прокси (модули переводят raw-тулы в connect-режим).
 func (r *Runner) Proxied() bool { return r.SOCKS != "" }
 
+// UseHTTPProxy направляет HTTP(S)-трафик внешних тулов через указанный прокси
+// (host:port) — например, Proxy-листенер Burp, чтобы зеркалировать трафик в Burp.
+func (r *Runner) UseHTTPProxy(hostport string) { r.httpProxy = hostport }
+
+// HTTPProxied сообщает, включено ли зеркалирование HTTP-трафика (Burp).
+func (r *Runner) HTTPProxied() bool { return r.httpProxy != "" }
+
 // Stealthy сообщает, включён ли тихий режим.
 func (r *Runner) Stealthy() bool { return r.Stealth }
 
 // command строит exec.Cmd, при включённом proxychains оборачивая тул в proxychains4.
+// При включённом httpProxy (Burp) выставляет детям HTTP_PROXY/HTTPS_PROXY.
 func (r *Runner) command(ctx context.Context, tool string, args []string) *exec.Cmd {
+	var cmd *exec.Cmd
 	if r.proxyConf != "" {
 		full := append([]string{"-q", "-f", r.proxyConf, tool}, args...)
-		return exec.CommandContext(ctx, "proxychains4", full...)
+		cmd = exec.CommandContext(ctx, "proxychains4", full...)
+	} else {
+		cmd = exec.CommandContext(ctx, tool, args...)
 	}
-	return exec.CommandContext(ctx, tool, args...)
+	if r.httpProxy != "" {
+		p := "http://" + r.httpProxy
+		cmd.Env = append(os.Environ(),
+			"HTTP_PROXY="+p, "HTTPS_PROXY="+p,
+			"http_proxy="+p, "https_proxy="+p)
+	}
+	return cmd
 }
 
 // New создаёт runner.

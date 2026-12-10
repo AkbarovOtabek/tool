@@ -73,6 +73,7 @@ var registry = []tool{
 
 	// --- apt-тулы (нужен root/sudo); где есть — с go/pipx-фолбэком ---
 	{"nmap", []step{{kindApt, "nmap"}}},
+	{"burpsuite", []step{{kindApt, "burpsuite"}}},
 	{"nikto", []step{{kindApt, "nikto"}}},
 	{"whatweb", []step{{kindApt, "whatweb"}}},
 	{"sqlmap", []step{{kindApt, "sqlmap"}}},

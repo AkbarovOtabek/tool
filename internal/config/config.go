@@ -41,6 +41,24 @@ type Config struct {
 	Notify Notify `yaml:"notify"`
 	// AD — цель Active Directory для модуля внутренней разведки (опционально).
 	AD AD `yaml:"ad"`
+	// Burp — интеграция с Burp Suite (зеркалирование трафика + REST-скан Pro).
+	Burp Burp `yaml:"burp"`
+}
+
+// Burp — параметры интеграции с Burp Suite.
+//   - Proxy: адрес Proxy-листенера Burp (host:port). Трафик тулов pentkit идёт
+//     через него, поэтому всё попадает в HTTP history / Site map (Community и Pro).
+//   - APIURL/APIKey: REST API (ТОЛЬКО Burp Professional) — для запуска активного
+//     скана и импорта найденных issues в находки pentkit. Опциональны.
+type Burp struct {
+	Proxy  string `yaml:"proxy"`   // напр. 127.0.0.1:8080
+	APIURL string `yaml:"api_url"` // напр. http://127.0.0.1:1337 (только Pro)
+	APIKey string `yaml:"api_key"` // ключ REST API (Settings → Suite → REST API)
+}
+
+// BurpEnabled сообщает, настроена ли интеграция с Burp (есть proxy или REST API).
+func (c *Config) BurpEnabled() bool {
+	return c.Burp.Proxy != "" || c.Burp.APIURL != ""
 }
 
 // AD — параметры цели Active Directory (для авторизованной внутренней работы).

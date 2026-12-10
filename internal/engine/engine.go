@@ -12,6 +12,7 @@ import (
 	"pentkit/internal/analyze"
 	"pentkit/internal/apisec"
 	"pentkit/internal/brute"
+	"pentkit/internal/burp"
 	"pentkit/internal/cloudflare"
 	"pentkit/internal/config"
 	"pentkit/internal/crack"
@@ -59,6 +60,7 @@ type Options struct {
 	Takeover    bool // subdomain takeover
 	Screenshots bool // gowitness
 	Nmap        bool // nmap -sV + NSE vuln
+	Burp        bool // зеркалирование трафика в Burp Suite + активный скан (Pro)
 	Exploit     bool // searchsploit + Metasploit .rc (без автозапуска)
 	MsfCheck    bool // Metasploit check (неинтрузивное подтверждение)
 	Hydra       bool // онлайн-брут логинов ssh/ftp/telnet (hydra) — активно, по согласию
@@ -107,6 +109,14 @@ func Run(ctx context.Context, cfg *config.Config, sc *scope.Scope, rn *runner.Ru
 		ev.Stage("Краулинг и веб-архивы")
 		extraURLs := crawl.Run(ctx, cfg, sc, rn, st, ev, urls)
 		urls = mergeURLs(urls, extraURLs)
+	}
+
+	if opts.Burp {
+		// Зеркалируем in-scope URL в Burp (Site map / HTTP history) и, если задан
+		// REST API (Pro), запускаем активный скан. Трафик остальных тулов уже идёт
+		// через Burp Proxy (HTTP_PROXY выставлен в runner до пайплайна).
+		ev.Stage("Burp Suite (зеркалирование + скан)")
+		burp.Run(ctx, cfg, sc, st, ev, urls)
 	}
 
 	// Сортировка URL по типам инъекций (gf) + сбор JS. Делаем один раз — дальше

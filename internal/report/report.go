@@ -298,6 +298,17 @@ func buildMarkdown(cfg *config.Config, findings []store.Finding, counts map[stor
 		}
 	}
 
+	if cfg.BurpEnabled() || hasBurp(findings) {
+		b.WriteString("## Burp Suite\n\n")
+		b.WriteString("Трафик пайплайна зеркалируется в Burp (Site map / HTTP history) через Proxy-листенер. ")
+		b.WriteString("Активный скан и импорт issues — в Burp Professional (REST API: `burp.api_url` / `burp.api_key`).\n\n")
+		b.WriteString("**Рекомендованные расширения (Extensions → BApp Store):**\n\n")
+		for _, e := range burpExtensions {
+			fmt.Fprintf(&b, "- **%s** — %s\n", e[0], e[1])
+		}
+		b.WriteString("\n**Экспорт отчёта Burp:** Target → Site map → правый клик → Issues → _Report selected issues_ → HTML/XML.\n\n")
+	}
+
 	b.WriteString("## Ручная проверка (бизнес-логика)\n\n")
 	b.WriteString("_Автосканер это не находит — проверяется руками по своим тестовым аккаунтам._\n\n")
 	for _, it := range manualChecklist {
@@ -428,6 +439,20 @@ details td.k{color:var(--mut);font-family:ui-monospace,monospace;word-break:brea
 		}
 	}
 
+	// Burp Suite — как pentkit кормит Burp + рекомендованные расширения (плагины).
+	if cfg.BurpEnabled() || hasBurp(findings) {
+		b.WriteString(`<h2>Burp Suite</h2>`)
+		b.WriteString(`<p class="meta">Трафик пайплайна зеркалируется в Burp (Site map / HTTP history) через Proxy-листенер. ` +
+			`Активный скан и импорт issues — в Burp Professional (REST API: burp.api_url / burp.api_key).</p>`)
+		b.WriteString(`<div class="f"><div class="t">Рекомендованные расширения (Extensions → BApp Store)</div>`)
+		for _, e := range burpExtensions {
+			fmt.Fprintf(&b, `<div class="d">🧩 <b>%s</b> — %s</div>`,
+				html.EscapeString(e[0]), html.EscapeString(e[1]))
+		}
+		b.WriteString(`<div class="d" style="margin-top:6px">Экспорт отчёта Burp: Target → Site map → правый клик → Issues → «Report selected issues» → HTML/XML.</div>`)
+		b.WriteString(`</div>`)
+	}
+
 	// Ручная проверка — то, что автосканеры не ловят (особенно важно для банков).
 	b.WriteString(`<h2>Ручная проверка (бизнес-логика)</h2>`)
 	b.WriteString(`<p class="meta">Автосканер это не находит — проверяется руками по своим тестовым аккаунтам.</p>`)
@@ -451,6 +476,31 @@ details td.k{color:var(--mut);font-family:ui-monospace,monospace;word-break:brea
 
 	b.WriteString(`</div></body></html>`)
 	return b.String()
+}
+
+// burpExtensions — рекомендованные расширения (BApp) Burp Suite для ручного
+// добивания того, что автосканер не берёт. Ставятся в Burp: Extensions → BApp Store.
+var burpExtensions = [][2]string{
+	{"Logger++", "расширенный лог всех запросов/ответов с фильтрами и поиском"},
+	{"Autorize", "проверка авторизации/IDOR — горизонтальный и вертикальный доступ в один клик"},
+	{"Active Scan++", "усиление активного сканера (доп. проверки инъекций и мисконфигов)"},
+	{"Param Miner", "поиск скрытых параметров и web-cache poisoning"},
+	{"JWT Editor", "атаки на JWT: alg:none, подмена подписи, RS256→HS256"},
+	{"Turbo Intruder", "скоростной фаззинг и race condition (двойная трата, TOCTOU)"},
+	{"Collaborator Everywhere", "внеполосные (OOB) взаимодействия — SSRF, слепые инъекции"},
+	{"Backslash Powered Scanner", "эвристический поиск неизвестных классов уязвимостей"},
+	{"Software Vulnerability Scanner", "сопоставление версий компонентов с известными CVE"},
+	{"Content Type Converter", "быстрые преобразования тела запроса (удобно для API-тестов)"},
+}
+
+// hasBurp сообщает, есть ли в находках импорт из Burp (issues REST-скана).
+func hasBurp(findings []store.Finding) bool {
+	for _, f := range findings {
+		if f.Tool == "burp" {
+			return true
+		}
+	}
+	return false
 }
 
 // manualChecklist — чеклист ручной проверки бизнес-логики (вектор №1 для финсистем).

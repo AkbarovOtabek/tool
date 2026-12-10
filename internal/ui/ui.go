@@ -109,6 +109,7 @@ type scanRequest struct {
 		Takeover    bool `json:"takeover"`
 		Screenshots bool `json:"screenshots"`
 		Nmap        bool `json:"nmap"`
+		Burp        bool `json:"burp"`
 		Exploit     bool `json:"exploit"`
 		MsfCheck    bool `json:"msfcheck"`
 		Hydra       bool `json:"hydra"`
@@ -203,7 +204,9 @@ func (s *Server) handleTools(w http.ResponseWriter, r *http.Request) {
 		// AD / внутрянка
 		"nxc", "kerbrute", "enum4linux-ng", "smbmap", "ldapsearch", "bloodhound-python",
 		// пароли: онлайн-брут и офлайн-крекинг
-		"hydra", "john"}
+		"hydra", "john",
+		// интеграция с Burp Suite
+		"burpsuite"}
 	res := map[string]bool{}
 	for _, t := range tools {
 		res[t] = rn.Has(t)
@@ -257,6 +260,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		WordPress: req.Options.WordPress, TLS: req.Options.TLS,
 		Nikto: req.Options.Nikto, Takeover: req.Options.Takeover,
 		Screenshots: req.Options.Screenshots, Nmap: req.Options.Nmap,
+		Burp:    req.Options.Burp,
 		Exploit: req.Options.Exploit, MsfCheck: req.Options.MsfCheck,
 		Hydra: req.Options.Hydra, Crack: req.Options.Crack,
 		Verify: req.Options.Verify,
@@ -310,6 +314,20 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 			if conf, err := netx.WriteProxychainsConf(engDir, addr); err == nil {
 				rn.UseProxychains(conf, addr)
 				sink.Logf("🔒 трафик через SOCKS5 %s (proxychains4 + Go-SOCKS); raw-скан в connect-режиме\n", addr)
+			}
+		}
+		// Burp: зеркалируем HTTP-трафик тулов в Proxy-листенер Burp. Несовместимо с
+		// SOCKS/Tor — там уже свой маршрут; REST-скан Burp отработает отдельной стадией.
+		if opts.Burp {
+			if rn.Proxied() {
+				sink.Logln("🧪 Burp: зеркалирование пропущено (активен SOCKS/Tor); REST-скан, если задан, отработает")
+			} else {
+				proxy := cfg.Burp.Proxy
+				if proxy == "" {
+					proxy = "127.0.0.1:8080"
+				}
+				rn.UseHTTPProxy(proxy)
+				sink.Logf("🧪 Burp: трафик тулов зеркалируется в Burp Proxy %s\n", proxy)
 			}
 		}
 		if cfg.Stealth {
