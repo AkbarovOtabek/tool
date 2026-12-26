@@ -61,8 +61,8 @@ func Run(ctx context.Context, cfg *config.Config, rn *runner.Runner, st *store.S
 		go func(t Target) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			headerAudit(ctx, st, client, t.URL)              // пассивно, встроенный клиент
-			corsAudit(ctx, st, client, t.URL)                // пассивно: мисконфигурация CORS
+			headerAudit(ctx, rn, st, client, t.URL)          // пассивно, встроенный клиент
+			corsAudit(ctx, rn, st, client, t.URL)            // пассивно: мисконфигурация CORS
 			dirScan(ctx, cfg, rn, st, ev, t.URL)             // feroxbuster/ffuf
 			params := paramScan(ctx, cfg, rn, st, ev, t.URL) // arjun + dalfox
 			if activeInjection {
@@ -95,7 +95,7 @@ func clientFor(rn *runner.Runner) *http.Client {
 }
 
 // headerAudit — пассивный аудит security-заголовков (эквивалент passive scan Burp).
-func headerAudit(ctx context.Context, st *store.Store, client *http.Client, u string) {
+func headerAudit(ctx context.Context, rn *runner.Runner, st *store.Store, client *http.Client, u string) {
 	cctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(cctx, http.MethodGet, u, nil)
@@ -103,6 +103,7 @@ func headerAudit(ctx context.Context, st *store.Store, client *http.Client, u st
 		return
 	}
 	req.Header.Set("User-Agent", netx.RandomUA())
+	rn.ApplyAuth(req)
 	resp, err := client.Do(req)
 	if err != nil {
 		return
@@ -136,7 +137,7 @@ func hasVersion(s string) bool {
 // corsAudit — пассивная проверка CORS: шлём чужой Origin и смотрим, отражает ли
 // его сервер в Access-Control-Allow-Origin. Отражение + allow-credentials = дыра
 // (чужой сайт сможет читать приватные ответы от имени жертвы). Один запрос, тихо.
-func corsAudit(ctx context.Context, st *store.Store, client *http.Client, u string) {
+func corsAudit(ctx context.Context, rn *runner.Runner, st *store.Store, client *http.Client, u string) {
 	const evil = "https://pentkit-cors-probe.example"
 	cctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -146,6 +147,7 @@ func corsAudit(ctx context.Context, st *store.Store, client *http.Client, u stri
 	}
 	req.Header.Set("Origin", evil)
 	req.Header.Set("User-Agent", netx.RandomUA())
+	rn.ApplyAuth(req)
 	resp, err := client.Do(req)
 	if err != nil {
 		return
@@ -193,6 +195,7 @@ func dirScan(ctx context.Context, cfg *config.Config, rn *runner.Runner, st *sto
 	} else {
 		ffufArgs = append(ffufArgs, "-t", "40")
 	}
+	ffufArgs = append(ffufArgs, rn.AuthArgs("-H")...) // дирбаст залогиненным
 	r := rn.Run(ctx, "ffuf", ffufArgs...)
 	n := 0
 	for _, path := range r.Lines {
@@ -223,6 +226,7 @@ func feroxScan(ctx context.Context, cfg *config.Config, rn *runner.Runner, st *s
 	} else {
 		args = append(args, "-t", "40")
 	}
+	args = append(args, rn.AuthArgs("-H")...) // дирбаст залогиненным
 	r := rn.Run(ctx, "feroxbuster", args...)
 	n := 0
 	for _, line := range r.Lines {
@@ -254,6 +258,7 @@ func DalfoxPipe(ctx context.Context, rn *runner.Runner, st *store.Store, ev even
 	if rn.Stealthy() {
 		args = append(args, "--delay", "500", "--worker", "5")
 	}
+	args = append(args, rn.AuthArgs("-H")...) // XSS-проверка залогиненным
 	r := rn.RunStdin(ctx, strings.Join(xssURLs, "\n"), "dalfox", args...)
 	n := 0
 	for _, line := range r.Lines {
@@ -280,7 +285,8 @@ func DASTOnURLs(ctx context.Context, rn *runner.Runner, st *store.Store, ev even
 		urls = urls[:500]
 	}
 	ev.Logf("  nuclei -dast: fuzzing %d URL-кандидатов...\n", len(urls))
-	r := rn.RunStdin(ctx, strings.Join(urls, "\n"), "nuclei", "-dast", "-silent", "-nc", "-jsonl")
+	dastArgs := append([]string{"-dast", "-silent", "-nc", "-jsonl"}, rn.AuthArgs("-H")...)
+	r := rn.RunStdin(ctx, strings.Join(urls, "\n"), "nuclei", dastArgs...)
 	n := 0
 	for _, line := range r.Lines {
 		line = strings.TrimSpace(line)
@@ -319,6 +325,9 @@ func paramScan(ctx context.Context, cfg *config.Config, rn *runner.Runner, st *s
 	if rn.Stealthy() {
 		arjunArgs = append(arjunArgs, "-d", "2", "--stable") // задержка между запросами
 	}
+	if rn.Authenticated() {
+		arjunArgs = append(arjunArgs, "--headers", rn.AuthHeaderBlob()) // поиск параметров залогиненным
+	}
 	r := rn.Run(ctx, "arjun", arjunArgs...)
 	var params []string
 	for _, line := range r.Lines {
@@ -340,6 +349,7 @@ func paramScan(ctx context.Context, cfg *config.Config, rn *runner.Runner, st *s
 		if rn.Stealthy() {
 			dalfoxArgs = append(dalfoxArgs, "--delay", "500", "--worker", "5") // мс между запросами
 		}
+		dalfoxArgs = append(dalfoxArgs, rn.AuthArgs("-H")...)
 		dr := rn.Run(ctx, "dalfox", dalfoxArgs...)
 		for _, line := range dr.Lines {
 			if strings.Contains(strings.ToUpper(line), "POC") || strings.Contains(line, "[V]") {
@@ -366,6 +376,7 @@ func sqliScan(ctx context.Context, rn *runner.Runner, st *store.Store, ev event.
 		// Случайный UA + задержка — чтобы инъекционные пробы не словили блок.
 		sqlArgs = append(sqlArgs, "--random-agent", "--delay", "1")
 	}
+	sqlArgs = append(sqlArgs, rn.AuthArgs("-H")...) // SQLi-проверка залогиненным
 	r := rn.Run(ctx, "sqlmap", sqlArgs...)
 	out := r.Stdout + "\n" + r.Stderr
 	low := strings.ToLower(out)
@@ -394,7 +405,8 @@ func nucleiDAST(ctx context.Context, rn *runner.Runner, st *store.Store, ev even
 		return
 	}
 	ev.Logln("  nuclei -dast: активный fuzzing параметров...")
-	r := rn.RunStdin(ctx, strings.Join(urls, "\n"), "nuclei", "-dast", "-silent", "-nc", "-jsonl")
+	dastArgs := append([]string{"-dast", "-silent", "-nc", "-jsonl"}, rn.AuthArgs("-H")...)
+	r := rn.RunStdin(ctx, strings.Join(urls, "\n"), "nuclei", dastArgs...)
 	n := 0
 	for _, line := range r.Lines {
 		line = strings.TrimSpace(line)
@@ -483,7 +495,8 @@ func X8(ctx context.Context, cfg *config.Config, rn *runner.Runner, st *store.St
 		urls = urls[:15]
 	}
 	for _, u := range urls {
-		r := rn.Run(ctx, "x8", "-u", u, "-w", wl, "-O", "json")
+		x8Args := append([]string{"-u", u, "-w", wl, "-O", "json"}, rn.AuthArgs("-H")...)
+		r := rn.Run(ctx, "x8", x8Args...)
 		for _, line := range r.Lines {
 			l := strings.TrimSpace(line)
 			if strings.Contains(l, "found") || strings.Contains(strings.ToLower(l), "param") {
@@ -506,7 +519,8 @@ func Ghauri(ctx context.Context, rn *runner.Runner, st *store.Store, ev event.Si
 	}
 	ev.Logf("  ghauri: проверяю %d URL на SQLi...\n", len(urls))
 	for _, u := range urls {
-		r := rn.Run(ctx, "ghauri", "-u", u, "--batch", "--level", "1")
+		ghauriArgs := append([]string{"-u", u, "--batch", "--level", "1"}, rn.AuthArgs("-H")...)
+		r := rn.Run(ctx, "ghauri", ghauriArgs...)
 		for _, line := range r.Lines {
 			low := strings.ToLower(line)
 			if strings.Contains(low, "injectable") || strings.Contains(low, "parameter") && strings.Contains(low, "vulnerable") {
@@ -591,7 +605,8 @@ func Commix(ctx context.Context, rn *runner.Runner, st *store.Store, ev event.Si
 	}
 	ev.Logf("  commix: проверяю %d URL на command injection...\n", len(urls))
 	for _, u := range urls {
-		r := rn.Run(ctx, "commix", "--url", u, "--batch", "--level", "1")
+		commixArgs := append([]string{"--url", u, "--batch", "--level", "1"}, rn.AuthArgs("-H")...)
+		r := rn.Run(ctx, "commix", commixArgs...)
 		for _, line := range r.Lines {
 			low := strings.ToLower(line)
 			if strings.Contains(low, "injectable") || strings.Contains(low, "vulnerable to") {

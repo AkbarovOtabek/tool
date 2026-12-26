@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -22,6 +23,10 @@ type Runner struct {
 	SOCKS string
 	// Stealth — тихий режим: модули выставляют щадящие флаги тулов (rate/delay/UA).
 	Stealth bool
+	// authHeaders — заголовки аутентификации ("Name: value"), которые модули
+	// прокидывают во внешние тулы (флаг -H) и во встроенные HTTP-клиенты, чтобы
+	// сканировать залогиненным (cookie сессии, Bearer-токен и т.п.).
+	authHeaders []string
 	// Passive — пассивный режим: модули пропускают шумные/активные шаги (portscan, nikto, ...).
 	Passive bool
 	// proxyConf — путь к proxychains.conf; если задан, внешние тулы идут через proxychains4.
@@ -52,6 +57,41 @@ func (r *Runner) UseHTTPProxy(hostport string) { r.httpProxy = hostport }
 
 // HTTPProxied сообщает, включено ли зеркалирование HTTP-трафика (Burp).
 func (r *Runner) HTTPProxied() bool { return r.httpProxy != "" }
+
+// SetAuth задаёт заголовки аутентификации ("Name: value") для всех веб-проверок.
+func (r *Runner) SetAuth(headers []string) { r.authHeaders = headers }
+
+// Authenticated сообщает, задана ли аутентификация (есть заголовки).
+func (r *Runner) Authenticated() bool { return len(r.authHeaders) > 0 }
+
+// AuthArgs разворачивает заголовки аутентификации в повторяющийся флаг тула
+// (обычно "-H"): ["-H","Cookie: …","-H","Authorization: …"]. Пусто — если auth нет.
+func (r *Runner) AuthArgs(flag string) []string {
+	out := make([]string, 0, len(r.authHeaders)*2)
+	for _, h := range r.authHeaders {
+		out = append(out, flag, h)
+	}
+	return out
+}
+
+// AuthHeaderBlob возвращает заголовки одной строкой через \n (для тулов вроде
+// arjun --headers, которые принимают все заголовки одним аргументом).
+func (r *Runner) AuthHeaderBlob() string { return strings.Join(r.authHeaders, "\n") }
+
+// ApplyAuth добавляет заголовки аутентификации в запрос встроенного HTTP-клиента.
+func (r *Runner) ApplyAuth(req *http.Request) {
+	for _, h := range r.authHeaders {
+		i := strings.IndexByte(h, ':')
+		if i <= 0 {
+			continue
+		}
+		name := strings.TrimSpace(h[:i])
+		val := strings.TrimSpace(h[i+1:])
+		if name != "" {
+			req.Header.Set(name, val)
+		}
+	}
+}
 
 // Stealthy сообщает, включён ли тихий режим.
 func (r *Runner) Stealthy() bool { return r.Stealth }

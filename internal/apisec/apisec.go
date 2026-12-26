@@ -293,6 +293,7 @@ func Kiterunner(ctx context.Context, rn *runner.Runner, st *store.Store, ev even
 		if rn.Stealthy() {
 			args = append(args, "-d", "200ms")
 		}
+		args = append(args, rn.AuthArgs("-H")...) // дискавери API залогиненным
 		r := rn.Run(ctx, "kr", args...)
 		seen := map[string]bool{}
 		for _, line := range r.Lines {

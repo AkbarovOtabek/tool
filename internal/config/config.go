@@ -43,6 +43,44 @@ type Config struct {
 	AD AD `yaml:"ad"`
 	// Burp — интеграция с Burp Suite (зеркалирование трафика + REST-скан Pro).
 	Burp Burp `yaml:"burp"`
+	// Auth — учётные данные для аутентифицированного сканирования (cookie/заголовки).
+	Auth Auth `yaml:"auth"`
+}
+
+// Auth — аутентификация для веб-сканирования: cookie активной сессии и/или
+// произвольные заголовки (напр. "Authorization: Bearer ..."). Передаётся во все
+// веб-тулы (nuclei/katana/ffuf/dalfox/sqlmap/…) и во встроенные HTTP-клиенты,
+// чтобы они ходили залогиненными — большинство уязвимостей живёт за авторизацией.
+type Auth struct {
+	Cookie  string   `yaml:"cookie"`  // значение Cookie, напр. "session=...; csrftoken=..."
+	Headers []string `yaml:"headers"` // доп. заголовки "Name: value" (напр. "Authorization: Bearer ...")
+}
+
+// Enabled сообщает, задана ли аутентификация.
+func (a Auth) Enabled() bool {
+	if strings.TrimSpace(a.Cookie) != "" {
+		return true
+	}
+	for _, h := range a.Headers {
+		if strings.TrimSpace(h) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// HeaderLines возвращает все заголовки в виде "Name: value" (Cookie первым).
+func (a Auth) HeaderLines() []string {
+	var out []string
+	if c := strings.TrimSpace(a.Cookie); c != "" {
+		out = append(out, "Cookie: "+c)
+	}
+	for _, h := range a.Headers {
+		if h = strings.TrimSpace(h); h != "" {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // Burp — параметры интеграции с Burp Suite.

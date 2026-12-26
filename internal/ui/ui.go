@@ -84,6 +84,8 @@ type scanRequest struct {
 	AdUser        string `json:"ad_user"`
 	AdPass        string `json:"ad_pass"`
 	AdUserlist    string `json:"ad_userlist"`
+	AuthCookie    string `json:"auth_cookie"`  // cookie активной сессии для аутентифицированного скана
+	AuthHeaders   string `json:"auth_headers"` // доп. заголовки, по одному в строке
 	Options       struct {
 		Cloudflare  bool `json:"cloudflare"`
 		Crawl       bool `json:"crawl"`
@@ -330,6 +332,11 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 				rn.UseHTTPProxy(proxy)
 				sink.Logf("🧪 Burp: трафик тулов зеркалируется в Burp Proxy %s\n", proxy)
 			}
+		}
+		// Аутентифицированное сканирование: прокидываем cookie/заголовки во все веб-тулы.
+		if cfg.Auth.Enabled() {
+			rn.SetAuth(cfg.Auth.HeaderLines())
+			sink.Logf("🔐 аутентифицированное сканирование: %d заголовок(ов)\n", len(cfg.Auth.HeaderLines()))
 		}
 		if cfg.Stealth {
 			sink.Logf("🐢 stealth: rate=%d/s, concurrency=%d, ротация User-Agent\n", cfg.RateLimit, cfg.Concurrency)
@@ -1012,6 +1019,7 @@ func buildConfig(req scanRequest) (*config.Config, *scope.Scope, error) {
 	cfg.Notify.SlackWebhook = strings.TrimSpace(req.SlackHook)
 	cfg.AD = config.AD{Domain: strings.TrimSpace(req.AdDomain), DC: strings.TrimSpace(req.AdDC),
 		Username: strings.TrimSpace(req.AdUser), Password: req.AdPass, UserList: strings.TrimSpace(req.AdUserlist)}
+	cfg.Auth = config.Auth{Cookie: strings.TrimSpace(req.AuthCookie), Headers: splitLines(req.AuthHeaders)}
 	if cfg.Stealth {
 		if cfg.RateLimit == 0 {
 			cfg.RateLimit = 10

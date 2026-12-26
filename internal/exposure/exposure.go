@@ -266,7 +266,7 @@ func Run(ctx context.Context, rn *runner.Runner, st *store.Store, ev event.Sink,
 				defer wg.Done()
 				defer func() { <-sem }()
 				u := strings.TrimRight(base, "/") + c.path
-				r, ok := probe(ctx, client, rn.Stealthy(), u, c)
+				r, ok := probe(ctx, rn, client, u, c)
 				if !ok {
 					return
 				}
@@ -300,7 +300,7 @@ func Run(ctx context.Context, rn *runner.Runner, st *store.Store, ev event.Sink,
 }
 
 // probe выполняет один запрос и читает префикс тела.
-func probe(ctx context.Context, client *http.Client, stealthy bool, u string, c check) (resp, bool) {
+func probe(ctx context.Context, rn *runner.Runner, client *http.Client, u string, c check) (resp, bool) {
 	cctx, cancel := context.WithTimeout(ctx, reqTO)
 	defer cancel()
 	method := c.method
@@ -316,11 +316,12 @@ func probe(ctx context.Context, client *http.Client, stealthy bool, u string, c 
 		return resp{}, false
 	}
 	ua := "Mozilla/5.0 (compatible; pentkit/authorized-scan)"
-	if stealthy {
+	if rn.Stealthy() {
 		ua = netx.RandomUA()
 	}
 	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Accept", "*/*")
+	rn.ApplyAuth(req) // аутентифицированные пробы (.git/.env/бэкапы за логином)
 	if c.ctype != "" {
 		req.Header.Set("Content-Type", c.ctype)
 	}

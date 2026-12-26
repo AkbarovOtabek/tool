@@ -39,6 +39,7 @@ func Run(ctx context.Context, cfg *config.Config, sc *scope.Scope, rn *runner.Ru
 		if cfg.RateLimit > 0 {
 			katanaArgs = append(katanaArgs, "-rl", itoa(cfg.RateLimit))
 		}
+		katanaArgs = append(katanaArgs, rn.AuthArgs("-H")...) // краулинг залогиненным
 		r := rn.RunStdin(ctx, strings.Join(seeds, "\n"), "katana", katanaArgs...)
 		for _, line := range r.Lines {
 			add(line)

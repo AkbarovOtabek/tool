@@ -65,6 +65,7 @@ func Run(ctx context.Context, cfg *config.Config, rn *runner.Runner, st *store.S
 		nArgs = append(nArgs, "-c", "10", "-timeout", "10",
 			"-H", "User-Agent: "+netx.RandomUA(), "-H", "X-Forwarded-For: 127.0.0.1")
 	}
+	nArgs = append(nArgs, rn.AuthArgs("-H")...) // аутентифицированный скан шаблонами
 	r := rn.RunStdin(ctx, strings.Join(urls, "\n"), "nuclei", nArgs...)
 	if r.Err != nil {
 		ev.Logf("  ! nuclei: %v\n", r.Err)

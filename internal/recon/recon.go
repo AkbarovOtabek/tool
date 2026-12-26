@@ -195,6 +195,7 @@ func Run(ctx context.Context, cfg *config.Config, sc *scope.Scope, rn *runner.Ru
 		if cfg.RateLimit > 0 {
 			httpxArgs = append(httpxArgs, "-rate-limit", itoa(cfg.RateLimit))
 		}
+		httpxArgs = append(httpxArgs, rn.AuthArgs("-H")...) // аутентифицированный пробинг
 		r := rn.RunStdin(ctx, strings.Join(live, "\n"), "httpx", httpxArgs...)
 		for _, line := range r.Lines {
 			var h httpxLine

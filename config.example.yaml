@@ -50,3 +50,8 @@ burp:                       # интеграция с Burp Suite (модуль �
   proxy: "127.0.0.1:8080"   # Proxy-листенер Burp (Community/Pro): трафик тулов зеркалируется сюда
   api_url: ""               # REST API — ТОЛЬКО Burp Professional (напр. http://127.0.0.1:1337); пусто = без активного скана
   api_key: ""               # ключ REST API (Settings → Suite → REST API)
+
+auth:                       # аутентифицированное сканирование (ходить залогиненным)
+  cookie: ""                # cookie активной сессии, напр. "session=abc123; csrftoken=xyz"
+  headers:                  # доп. заголовки — прокидываются во все веб-тулы и HTTP-клиенты
+    []                      # напр.: ["Authorization: Bearer eyJ...", "X-API-Key: ..."]

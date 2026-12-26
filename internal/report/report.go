@@ -232,7 +232,11 @@ func buildMarkdown(cfg *config.Config, findings []store.Finding, counts map[stor
 	fmt.Fprintf(&b, "- **Клиент:** %s\n", cfg.Engagement.Client)
 	fmt.Fprintf(&b, "- **Работа:** %s\n", cfg.Engagement.Name)
 	fmt.Fprintf(&b, "- **Авторизация:** %s\n", cfg.Engagement.Authorization)
-	fmt.Fprintf(&b, "- **Дата:** %s\n\n", time.Now().Format("2006-01-02 15:04"))
+	fmt.Fprintf(&b, "- **Дата:** %s\n", time.Now().Format("2006-01-02 15:04"))
+	if cfg.Auth.Enabled() {
+		b.WriteString("- **Режим:** аутентифицированное сканирование (с сессией/заголовками)\n")
+	}
+	b.WriteString("\n")
 
 	fmt.Fprintf(&b, "## Резюме\n\n%s\n\n", execSummary(findings, counts))
 	b.WriteString("| Уровень | Кол-во |\n|---|---|\n")
@@ -358,9 +362,14 @@ details td.k{color:var(--mut);font-family:ui-monospace,monospace;word-break:brea
 }
 </style></head><body><div class="wrap">`)
 	fmt.Fprintf(&b, "<h1>Отчёт о тестировании на проникновение</h1>")
-	fmt.Fprintf(&b, `<p class="meta">Клиент: %s · Работа: %s · Авторизация: %s · %s</p>`,
+	authNote := ""
+	if cfg.Auth.Enabled() {
+		authNote = " · 🔐 аутентифицированный скан"
+	}
+	fmt.Fprintf(&b, `<p class="meta">Клиент: %s · Работа: %s · Авторизация: %s · %s%s</p>`,
 		html.EscapeString(cfg.Engagement.Client), html.EscapeString(cfg.Engagement.Name),
-		html.EscapeString(cfg.Engagement.Authorization), time.Now().Format("2006-01-02 15:04"))
+		html.EscapeString(cfg.Engagement.Authorization), time.Now().Format("2006-01-02 15:04"),
+		authNote)
 
 	fmt.Fprintf(&b, `<div class="summary">%s</div>`, html.EscapeString(execSummary(findings, counts)))
 	b.WriteString(`<p class="exp noprint">Экспорт в PDF: Ctrl/Cmd+P → «Сохранить как PDF» (стили адаптированы под печать).</p>`)

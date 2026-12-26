@@ -193,6 +193,10 @@ func cmdPipeline(args []string, baseStage engine.Options, defaultInstall bool) {
 	engDir := filepath.Join(cfg.OutputDir, cfg.Engagement.Name)
 	setupOpsec(cfg, rn, engDir)
 	setupBurp(cfg, rn, opts.Burp)
+	if cfg.Auth.Enabled() {
+		rn.SetAuth(cfg.Auth.HeaderLines())
+		fmt.Printf("    🔐 аутентифицированное сканирование: %d заголовок(ов) из config.auth\n", len(cfg.Auth.HeaderLines()))
+	}
 	start := time.Now()
 	path, err := engine.Run(ctx, cfg, sc, rn, st, event.Console{}, opts)
 	if err != nil {

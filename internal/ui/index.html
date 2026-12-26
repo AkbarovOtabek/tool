@@ -283,6 +283,11 @@ a{color:var(--accent)}
             <input type="password" id="adPass" placeholder="пароль (опц.)" style="flex:1">
           </div>
           <input type="text" id="adUserlist" placeholder="путь к списку юзеров (для kerbrute/AS-REP)" style="margin-top:6px">
+
+          <label style="margin-top:12px">🔐 Аутентификация (сканировать залогиненным)</label>
+          <div class="desc" style="margin:2px 0 4px">Передаётся во все веб-тулы (nuclei/katana/ffuf/dalfox/sqlmap…) — большинство уязвимостей за логином. Укажи cookie своей активной сессии на цели.</div>
+          <input type="text" id="authCookie" placeholder="Cookie: session=...; csrftoken=..." style="margin-top:2px">
+          <textarea id="authHeaders" rows="2" placeholder="доп. заголовки, по одному в строке (напр. Authorization: Bearer eyJ...)" style="margin-top:6px;width:100%"></textarea>
         </details>
       </div>
 
@@ -552,6 +557,7 @@ function collect(){
     leakix_key:el("leakixKey").value,intelx_key:el("intelxKey").value,
     tg_token:el("tgToken").value,tg_chat:el("tgChat").value,slack_hook:el("slackHook").value,
     ad_domain:el("adDomain").value,ad_dc:el("adDC").value,ad_user:el("adUser").value,ad_pass:el("adPass").value,ad_userlist:el("adUserlist").value,
+    auth_cookie:el("authCookie").value,auth_headers:el("authHeaders").value,
     options:o};
 }
 
