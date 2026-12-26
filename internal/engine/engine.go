@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"net"
 	"sort"
 	"strings"
 
@@ -415,8 +416,10 @@ func contains(list []string, s string) bool {
 func hostnames(rec *recon.Result) []string {
 	set := map[string]bool{}
 	for _, s := range rec.HTTP {
-		if s.Host != "" {
-			set[s.Host] = true
+		// httpx отдаёт host как hostname[:port]; nmap и msf RHOSTS порт в хосте не
+		// понимают (цель "example.com:443" не резолвится), поэтому срезаем порт.
+		if h := hostNoPort(s.Host); h != "" {
+			set[h] = true
 		}
 	}
 	out := make([]string, 0, len(set))
@@ -425,6 +428,18 @@ func hostnames(rec *recon.Result) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// hostNoPort убирает хвост :port у хоста (IPv6 в скобках и голый хост не трогает).
+func hostNoPort(h string) string {
+	h = strings.TrimSpace(h)
+	if h == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		return host
+	}
+	return h
 }
 
 // forbiddenURLs выбирает URL живых сервисов, вернувших 401/403 — кандидаты на обход.

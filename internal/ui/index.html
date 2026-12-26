@@ -465,7 +465,7 @@ const PROFILES=[
    desc:"Выбрать модули вручную в «Тонкой настройке».",mods:null}
 ];
 const AVAIL={}; // key -> тул доступен
-let curProfile="defend", filter="all", search="", poll=null, lastFindings=[], lastWasSetup=false, subFilter="off";
+let curProfile="auto", filter="all", search="", poll=null, lastFindings=[], lastWasSetup=false, subFilter="off";
 function el(id){return document.getElementById(id)}
 function esc(s){return(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 
