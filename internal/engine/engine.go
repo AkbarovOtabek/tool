@@ -16,6 +16,7 @@ import (
 	"pentkit/internal/burp"
 	"pentkit/internal/cloudflare"
 	"pentkit/internal/config"
+	"pentkit/internal/correlate"
 	"pentkit/internal/crack"
 	"pentkit/internal/crawl"
 	"pentkit/internal/event"
@@ -288,6 +289,22 @@ func Run(ctx context.Context, cfg *config.Config, sc *scope.Scope, rn *runner.Ru
 	if opts.Crack {
 		ev.Stage("Крекинг хэшей (john)")
 		crack.Run(ctx, cfg, rn, st, ev)
+	}
+
+	ev.Stage("Корреляция (цепочки атак)")
+	if chains := correlate.Build(st.All()); len(chains) > 0 {
+		ev.Logf("🔗 выстроено цепочек атак: %d (связанные находки → путь компрометации)\n", len(chains))
+		impact := 0
+		for _, c := range chains {
+			if c.Impact {
+				impact++
+			}
+		}
+		if impact > 0 {
+			ev.Logf("   из них доходят до импакта (RCE/дамп/захват): %d\n", impact)
+		}
+	} else {
+		ev.Logln("🔗 многостадийных цепочек атак не выявлено")
 	}
 
 	ev.Stage("Отчёт")

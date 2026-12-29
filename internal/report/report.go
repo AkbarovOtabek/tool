@@ -13,8 +13,12 @@ import (
 	"unicode"
 
 	"pentkit/internal/config"
+	"pentkit/internal/correlate"
 	"pentkit/internal/store"
 )
+
+// maxChains — сколько цепочек атак показываем в отчёте (самые приоритетные).
+const maxChains = 12
 
 var sevOrder = []store.Severity{store.SevCritical, store.SevHigh, store.SevMedium, store.SevLow, store.SevInfo}
 
@@ -102,6 +106,67 @@ func Generate(cfg *config.Config, st *store.Store) (string, error) {
 		return "", err
 	}
 	return htmlPath, nil
+}
+
+// attackChainsMD дописывает секцию «Цепочки атак» в Markdown-отчёт.
+func attackChainsMD(b *strings.Builder, findings []store.Finding) {
+	chains := correlate.Build(findings)
+	if len(chains) == 0 {
+		return
+	}
+	b.WriteString("## Цепочки атак (корреляция)\n\n")
+	b.WriteString("_Связанные находки, выстроенные в путь компрометации. В первую очередь закрывай то, что замыкает цепочку целиком, а не отдельные шаги._\n\n")
+	if len(chains) > maxChains {
+		chains = chains[:maxChains]
+	}
+	for _, c := range chains {
+		impact := ""
+		if c.Impact {
+			impact = " · 🎯 доходит до импакта"
+		}
+		fmt.Fprintf(b, "### `%s` — %s%s\n\n", c.Host, sevRu[c.MaxSev], impact)
+		fmt.Fprintf(b, "%s\n\n", c.Narrative())
+		for _, s := range c.Steps {
+			more := ""
+			if s.More > 0 {
+				more = fmt.Sprintf(" _(+%d ещё на этой стадии)_", s.More)
+			}
+			fmt.Fprintf(b, "- **%s** → %s — `%s`%s\n", correlate.PhaseName(s.Phase), s.F.Title, s.F.Target, more)
+		}
+		b.WriteString("\n")
+	}
+}
+
+// attackChainsHTML дописывает секцию «Цепочки атак» в HTML-отчёт.
+func attackChainsHTML(b *strings.Builder, findings []store.Finding) {
+	chains := correlate.Build(findings)
+	if len(chains) == 0 {
+		return
+	}
+	b.WriteString(`<h2>Цепочки атак (корреляция)</h2>`)
+	b.WriteString(`<p class="meta">Связанные находки, выстроенные в путь компрометации. В приоритете — цепочки, доходящие до импакта: закрыв один шаг, рвёшь весь путь.</p>`)
+	if len(chains) > maxChains {
+		chains = chains[:maxChains]
+	}
+	for _, c := range chains {
+		impact := ""
+		if c.Impact {
+			impact = " · 🎯 импакт"
+		}
+		fmt.Fprintf(b, `<details open style="border-left:4px solid %s"><summary>%s — %s%s</summary>`,
+			sevColor[c.MaxSev], html.EscapeString(c.Host), html.EscapeString(sevRu[c.MaxSev]), impact)
+		fmt.Fprintf(b, `<div class="d" style="margin-top:6px">%s</div><table>`, html.EscapeString(c.Narrative()))
+		for _, s := range c.Steps {
+			more := ""
+			if s.More > 0 {
+				more = fmt.Sprintf(" (+%d)", s.More)
+			}
+			fmt.Fprintf(b, `<tr><td class="k">%s</td><td>%s <span class="tgt">%s</span>%s</td></tr>`,
+				html.EscapeString(correlate.PhaseName(s.Phase)), html.EscapeString(s.F.Title),
+				html.EscapeString(s.F.Target), html.EscapeString(more))
+		}
+		b.WriteString(`</table></details>`)
+	}
 }
 
 // highlights считает заметные для резюме вещи.
@@ -250,7 +315,11 @@ func buildMarkdown(cfg *config.Config, findings []store.Finding, counts map[stor
 			fmt.Fprintf(&b, "- **%s:** %s\n", it[0], it[1])
 		}
 	}
-	b.WriteString("\n## Находки\n\n")
+
+	b.WriteString("\n")
+	attackChainsMD(&b, findings)
+
+	b.WriteString("## Находки\n\n")
 
 	// Значимые уровни — подробными пунктами.
 	for _, s := range sevOrder {
@@ -389,6 +458,8 @@ details td.k{color:var(--mut);font-family:ui-monospace,monospace;word-break:brea
 		}
 		b.WriteString(`</div>`)
 	}
+
+	attackChainsHTML(&b, findings)
 
 	// Значимые уровни — карточками.
 	for _, s := range sevOrder {
