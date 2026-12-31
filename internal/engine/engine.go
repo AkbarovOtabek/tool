@@ -27,6 +27,7 @@ import (
 	"pentkit/internal/notify"
 	"pentkit/internal/recon"
 	"pentkit/internal/report"
+	"pentkit/internal/rundiff"
 	"pentkit/internal/runner"
 	"pentkit/internal/scope"
 	"pentkit/internal/secrets"
@@ -307,8 +308,25 @@ func Run(ctx context.Context, cfg *config.Config, sc *scope.Scope, rn *runner.Ru
 		ev.Logln("🔗 многостадийных цепочек атак не выявлено")
 	}
 
+	// Сравнение с прошлым прогоном (diff): новое / исправлено / всё ещё открыто.
+	// Прошлый снимок читаем ДО сохранения текущего — иначе «прошлым» станет текущий.
+	ev.Stage("Сравнение с прошлым прогоном")
+	prevRun, _ := rundiff.LoadPrevious(st.Dir())
+	if diff := rundiff.Build(prevRun, st.All()); diff.HadPrev {
+		ev.Logf("📊 с прошлого прогона: новых %d, исправлено %d, всё ещё открыто %d\n",
+			len(diff.New), len(diff.Fixed), len(diff.Open))
+	} else {
+		ev.Logln("📊 прошлых прогонов не найдено — это первый прогон (diff появится со следующего)")
+	}
+
 	ev.Stage("Отчёт")
 	reportPath, err := report.Generate(cfg, st)
+
+	// Снимок текущего прогона для сравнения в следующий раз — ПОСЛЕ отчёта, чтобы и
+	// стадия выше, и сам отчёт успели прочитать прошлый снимок как «прошлый прогон».
+	if _, serr := rundiff.Snapshot(st.Dir(), st.All()); serr != nil {
+		ev.Logf("⚠ не удалось сохранить снимок прогона: %v\n", serr)
+	}
 
 	if opts.Notify {
 		ev.Stage("Уведомления")

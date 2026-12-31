@@ -14,11 +14,16 @@ import (
 
 	"pentkit/internal/config"
 	"pentkit/internal/correlate"
+	"pentkit/internal/rundiff"
 	"pentkit/internal/store"
 )
 
 // maxChains — сколько цепочек атак показываем в отчёте (самые приоритетные).
 const maxChains = 12
+
+// maxDiffItems — сколько находок показываем в каждой группе diff-секции (новое/
+// исправлено/открыто); остальное сворачиваем в «…и ещё N», чтобы не раздувать отчёт.
+const maxDiffItems = 50
 
 var sevOrder = []store.Severity{store.SevCritical, store.SevHigh, store.SevMedium, store.SevLow, store.SevInfo}
 
@@ -94,13 +99,19 @@ func Generate(cfg *config.Config, st *store.Store) (string, error) {
 	findings := st.All()
 	counts := st.Counts()
 
-	md := buildMarkdown(cfg, findings, counts)
+	// Сравнение с предыдущим прогоном (если он есть) — секция прогресса ремедиации.
+	// Снимок прошлого прогона лежит в <dir>/runs; новый снимок сохраняет движок уже
+	// после отчёта, поэтому здесь «прошлым» всегда оказывается именно прошлый прогон.
+	prev, _ := rundiff.LoadPrevious(st.Dir())
+	diff := rundiff.Build(prev, findings)
+
+	md := buildMarkdown(cfg, findings, counts, diff)
 	mdPath := filepath.Join(st.Dir(), "report.md")
 	if err := os.WriteFile(mdPath, []byte(md), 0o640); err != nil {
 		return "", err
 	}
 
-	htmlDoc := buildHTML(cfg, findings, counts)
+	htmlDoc := buildHTML(cfg, findings, counts, diff)
 	htmlPath := filepath.Join(st.Dir(), "report.html")
 	if err := os.WriteFile(htmlPath, []byte(htmlDoc), 0o640); err != nil {
 		return "", err
@@ -167,6 +178,84 @@ func attackChainsHTML(b *strings.Builder, findings []store.Finding) {
 		}
 		b.WriteString(`</table></details>`)
 	}
+}
+
+// runDiffMD дописывает секцию «Изменения с прошлого прогона» в Markdown-отчёт.
+// На первом прогоне (прошлого нет) секция не выводится.
+func runDiffMD(b *strings.Builder, diff rundiff.Result) {
+	if diff.Empty() {
+		return
+	}
+	b.WriteString("## Изменения с прошлого прогона\n\n")
+	b.WriteString("_Сравнение с предыдущим прогоном по тем же целям: что появилось, что устранено, что осталось открытым. Нужно для контроля ремедиации между сканами._\n\n")
+	fmt.Fprintf(b, "- 🆕 Новых: **%d** · ✅ Исправлено: **%d** · ⏳ Всё ещё открыто: **%d**\n\n",
+		len(diff.New), len(diff.Fixed), len(diff.Open))
+	diffGroupMD(b, "🆕 Новое", diff.New)
+	diffGroupMD(b, "✅ Исправлено", diff.Fixed)
+	diffGroupMD(b, "⏳ Всё ещё открыто", diff.Open)
+}
+
+// diffGroupMD выводит одну группу diff-секции (списком, с ограничением по длине).
+func diffGroupMD(b *strings.Builder, title string, fs []store.Finding) {
+	if len(fs) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "### %s (%d)\n\n", title, len(fs))
+	shown := fs
+	if len(shown) > maxDiffItems {
+		shown = shown[:maxDiffItems]
+	}
+	for _, f := range shown {
+		fmt.Fprintf(b, "- **%s** — `%s` _(%s)_\n", f.Title, f.Target, sevRu[f.Severity])
+	}
+	if len(fs) > maxDiffItems {
+		fmt.Fprintf(b, "- _…и ещё %d_\n", len(fs)-maxDiffItems)
+	}
+	b.WriteString("\n")
+}
+
+// runDiffHTML дописывает секцию «Изменения с прошлого прогона» в HTML-отчёт.
+// На первом прогоне (прошлого нет) секция не выводится.
+func runDiffHTML(b *strings.Builder, diff rundiff.Result) {
+	if diff.Empty() {
+		return
+	}
+	b.WriteString(`<h2>Изменения с прошлого прогона</h2>`)
+	b.WriteString(`<p class="meta">Сравнение с предыдущим прогоном по тем же целям: что появилось, что устранено, что осталось открытым — для контроля ремедиации между сканами.</p>`)
+	b.WriteString(`<div class="pills">`)
+	fmt.Fprintf(b, `<span class="pill" style="background:#15803d">🆕 Новых: %d</span>`, len(diff.New))
+	fmt.Fprintf(b, `<span class="pill" style="background:#475569">✅ Исправлено: %d</span>`, len(diff.Fixed))
+	fmt.Fprintf(b, `<span class="pill" style="background:#b45309">⏳ Открыто: %d</span>`, len(diff.Open))
+	b.WriteString(`</div>`)
+	diffGroupHTML(b, "🆕 Новое", diff.New, true)
+	diffGroupHTML(b, "✅ Исправлено", diff.Fixed, true)
+	diffGroupHTML(b, "⏳ Всё ещё открыто", diff.Open, false) // открытых бывает много — свёрнуто
+}
+
+// diffGroupHTML выводит одну группу diff-секции как <details> с таблицей находок.
+func diffGroupHTML(b *strings.Builder, title string, fs []store.Finding, open bool) {
+	if len(fs) == 0 {
+		return
+	}
+	op := ""
+	if open {
+		op = " open"
+	}
+	fmt.Fprintf(b, `<details%s><summary>%s (%d)</summary><table>`, op, html.EscapeString(title), len(fs))
+	shown := fs
+	if len(shown) > maxDiffItems {
+		shown = shown[:maxDiffItems]
+	}
+	for _, f := range shown {
+		fmt.Fprintf(b, `<tr><td class="k" style="color:%s">%s</td><td>%s <span class="tgt">%s</span></td></tr>`,
+			sevColor[f.Severity], html.EscapeString(sevRu[f.Severity]),
+			html.EscapeString(f.Title), html.EscapeString(f.Target))
+	}
+	b.WriteString(`</table>`)
+	if len(fs) > maxDiffItems {
+		fmt.Fprintf(b, `<div class="d">…и ещё %d</div>`, len(fs)-maxDiffItems)
+	}
+	b.WriteString(`</details>`)
 }
 
 // highlights считает заметные для резюме вещи.
@@ -291,7 +380,7 @@ func execSummary(findings []store.Finding, counts map[store.Severity]int) string
 	return head
 }
 
-func buildMarkdown(cfg *config.Config, findings []store.Finding, counts map[store.Severity]int) string {
+func buildMarkdown(cfg *config.Config, findings []store.Finding, counts map[store.Severity]int, diff rundiff.Result) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Отчёт о тестировании на проникновение\n\n")
 	fmt.Fprintf(&b, "- **Клиент:** %s\n", cfg.Engagement.Client)
@@ -318,6 +407,7 @@ func buildMarkdown(cfg *config.Config, findings []store.Finding, counts map[stor
 
 	b.WriteString("\n")
 	attackChainsMD(&b, findings)
+	runDiffMD(&b, diff)
 
 	b.WriteString("## Находки\n\n")
 
@@ -397,7 +487,7 @@ func buildMarkdown(cfg *config.Config, findings []store.Finding, counts map[stor
 	return b.String()
 }
 
-func buildHTML(cfg *config.Config, findings []store.Finding, counts map[store.Severity]int) string {
+func buildHTML(cfg *config.Config, findings []store.Finding, counts map[store.Severity]int, diff rundiff.Result) string {
 	var b strings.Builder
 	b.WriteString(`<!doctype html><html lang="ru"><head><meta charset="utf-8">`)
 	b.WriteString(`<meta name="viewport" content="width=device-width,initial-scale=1">`)
@@ -460,6 +550,7 @@ details td.k{color:var(--mut);font-family:ui-monospace,monospace;word-break:brea
 	}
 
 	attackChainsHTML(&b, findings)
+	runDiffHTML(&b, diff)
 
 	// Значимые уровни — карточками.
 	for _, s := range sevOrder {
